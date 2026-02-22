@@ -1,0 +1,1015 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Interactive Periodic Table</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            background-color: #0f172a;
+            /* Slate 900 */
+            color: white;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+
+        /* The Periodic Table Grid */
+        .periodic-table {
+            display: grid;
+            grid-template-columns: repeat(18, minmax(0, 1fr));
+            grid-template-rows: repeat(10, minmax(0, 1fr));
+            /* 7 periods + spacing + 2 lanthanides/actinides */
+            gap: 4px;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 10px;
+            user-select: none;
+        }
+
+        .element {
+            aspect-ratio: 1 / 1;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: transform 0.2s, box-shadow 0.2s, z-index 0s;
+            position: relative;
+            font-size: 0.7rem;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .element:hover {
+            transform: scale(1.5);
+            z-index: 10;
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.5);
+            border: 1px solid white;
+        }
+
+        .element.dimmed {
+            opacity: 0.15;
+            filter: grayscale(100%);
+            pointer-events: none;
+        }
+
+        .element.hologram-mode {
+            background-color: transparent !important;
+            border: 1px solid #0ff;
+            box-shadow: 0 0 10px #0ff, inset 0 0 10px #0ff;
+            color: #0ff !important;
+            text-shadow: 0 0 5px #0ff;
+        }
+
+        body.hologram-theme {
+            background-color: #000;
+        }
+
+        body.hologram-theme .periodic-table {
+            perspective: 1000px;
+            transform: rotateX(10deg);
+        }
+
+        /* Responsive typography for tiles */
+        .element .number {
+            position: absolute;
+            top: 2px;
+            left: 4px;
+            font-size: 0.5rem;
+            opacity: 0.8;
+        }
+
+        .element .symbol {
+            font-size: 1.2rem;
+            font-weight: bold;
+            text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.5);
+        }
+
+        .element .name {
+            font-size: 0.45rem;
+            text-align: center;
+            overflow: hidden;
+            white-space: nowrap;
+            text-overflow: ellipsis;
+            width: 90%;
+            display: none;
+            /* Hidden on small cells, shown on hover/large screens */
+        }
+
+        @media (min-width: 768px) {
+            .element .name {
+                display: block;
+            }
+
+            .element .symbol {
+                font-size: 1.5rem;
+            }
+
+            .periodic-table {
+                gap: 6px;
+            }
+        }
+
+        /* Category Colors */
+        .cat-diatomic-nonmetal {
+            background-color: #3b82f6;
+        }
+
+        /* Blue */
+        .cat-noble-gas {
+            background-color: #8b5cf6;
+        }
+
+        /* Purple */
+        .cat-alkali-metal {
+            background-color: #ef4444;
+        }
+
+        /* Red */
+        .cat-alkaline-earth-metal {
+            background-color: #f97316;
+        }
+
+        /* Orange */
+        .cat-metalloid {
+            background-color: #14b8a6;
+        }
+
+        /* Teal */
+        .cat-polyatomic-nonmetal {
+            background-color: #06b6d4;
+        }
+
+        /* Cyan */
+        .cat-post-transition-metal {
+            background-color: #10b981;
+        }
+
+        /* Emerald */
+        .cat-transition-metal {
+            background-color: #eab308;
+            color: black;
+        }
+
+        /* Yellow */
+        .cat-lanthanide {
+            background-color: #db2777;
+        }
+
+        /* Pink */
+        .cat-actinide {
+            background-color: #be185d;
+        }
+
+        /* Dark Pink */
+        .cat-unknown {
+            background-color: #64748b;
+        }
+
+        /* Slate */
+
+        /* Modal/Panel Styles */
+        #info-panel {
+            transition: opacity 0.3s ease-in-out;
+        }
+
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: #1e293b;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: #475569;
+            border-radius: 4px;
+        }
+
+        ::-webkit-scrollbar-thumb:hover {
+            background: #64748b;
+        }
+
+        .legend-item {
+            display: flex;
+            align-items: center;
+            font-size: 0.8rem;
+            margin-right: 10px;
+            margin-bottom: 5px;
+            cursor: pointer;
+            transition: opacity 0.2s, transform 0.1s;
+        }
+
+        .legend-item:hover {
+            opacity: 0.8;
+            transform: scale(1.05);
+        }
+
+        .legend-item.dimmed {
+            opacity: 0.4;
+            filter: grayscale(100%);
+        }
+
+        .legend-box {
+            width: 12px;
+            height: 12px;
+            margin-right: 4px;
+            border-radius: 2px;
+        }
+    </style>
+    <!-- Three.js for 3D Interactive Atom -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+</head>
+
+<body class="h-screen flex flex-col overflow-hidden">
+
+    <!-- Header -->
+    <header
+        class="bg-slate-800 p-4 shadow-lg z-20 flex flex-col md:flex-row justify-between items-center transition-colors"
+        id="main-header">
+        <div class="flex items-center gap-6 mb-4 md:mb-0 w-full md:w-auto">
+            <div>
+                <h1
+                    class="text-2xl font-bold text-transparent bg-clip-text bg-gradient-to-r from-blue-400 to-purple-400">
+                    The Elements Explorer</h1>
+                <p class="text-slate-400 text-sm">Click an element to discover its secrets!</p>
+            </div>
+
+            <!-- Tools: Search & Toggles -->
+            <div class="flex gap-2">
+                <input type="text" id="search-bar" placeholder="Search element..."
+                    class="bg-slate-900 border border-slate-600 rounded px-3 py-1 text-sm text-white focus:outline-none focus:border-blue-400">
+                <button id="btn-abundance"
+                    class="bg-slate-700 hover:bg-green-600 px-3 py-1 rounded text-xs text-white transition-colors border border-slate-600"
+                    title="Show Earth's most abundant elements">Abundance</button>
+                <button id="btn-hologram"
+                    class="bg-slate-700 hover:bg-cyan-600 px-3 py-1 rounded text-xs text-white transition-colors border border-slate-600"
+                    title="Toggle Futuristic Holographic Mode">Hologram</button>
+            </div>
+        </div>
+        <div class="hidden xl:flex space-x-4 text-sm w-full md:w-auto justify-end">
+            <!-- Full Legend -->
+            <div class="flex flex-wrap max-w-3xl justify-end">
+                <div class="legend-item" data-category="cat-diatomic-nonmetal">
+                    <div class="legend-box cat-diatomic-nonmetal"></div>Diatomic Nonmetal
+                </div>
+                <div class="legend-item" data-category="cat-polyatomic-nonmetal">
+                    <div class="legend-box cat-polyatomic-nonmetal"></div>Polyatomic Nonmetal
+                </div>
+                <div class="legend-item" data-category="cat-noble-gas">
+                    <div class="legend-box cat-noble-gas"></div>Noble Gas
+                </div>
+                <div class="legend-item" data-category="cat-alkali-metal">
+                    <div class="legend-box cat-alkali-metal"></div>Alkali Metal
+                </div>
+                <div class="legend-item" data-category="cat-alkaline-earth-metal">
+                    <div class="legend-box cat-alkaline-earth-metal"></div>Alkaline Earth
+                </div>
+                <div class="legend-item" data-category="cat-metalloid">
+                    <div class="legend-box cat-metalloid"></div>Metalloid
+                </div>
+                <div class="legend-item" data-category="cat-post-transition-metal">
+                    <div class="legend-box cat-post-transition-metal"></div>Post-Transition
+                </div>
+                <div class="legend-item" data-category="cat-transition-metal">
+                    <div class="legend-box cat-transition-metal"></div>Transition Metal
+                </div>
+                <div class="legend-item" data-category="cat-lanthanide">
+                    <div class="legend-box cat-lanthanide"></div>Lanthanide
+                </div>
+                <div class="legend-item" data-category="cat-actinide">
+                    <div class="legend-box cat-actinide"></div>Actinide
+                </div>
+                <div class="legend-item" data-category="cat-unknown">
+                    <div class="legend-box cat-unknown"></div>Unknown
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content Area -->
+    <div class="flex-1 flex flex-col md:flex-row overflow-hidden relative">
+
+        <!-- Table Container -->
+        <main class="flex-1 overflow-auto p-4 flex justify-center items-start bg-slate-900">
+            <div id="periodic-table" class="periodic-table">
+                <!-- Elements will be injected here by JS -->
+            </div>
+        </main>
+
+        <!-- Information Side Panel (Desktop) / Bottom Sheet (Mobile) -->
+        <aside id="info-panel"
+            class="w-full md:w-80 bg-slate-800 border-l border-slate-700 p-6 flex flex-col shadow-2xl z-30 transform translate-x-full md:translate-x-0 absolute md:relative right-0 h-full md:h-auto overflow-y-auto transition-transform duration-300">
+
+            <button id="close-panel" class="md:hidden absolute top-4 right-4 text-slate-400 hover:text-white">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24"
+                    stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                </svg>
+            </button>
+
+            <div id="empty-state" class="flex flex-col items-center justify-center h-full text-center text-slate-500">
+                <div class="text-6xl mb-4">⚛️</div>
+                <p>Select an element from the table to see details here.</p>
+            </div>
+
+            <div id="element-details" class="hidden h-full flex flex-col">
+                <!-- Big Header Card -->
+                <div id="detail-card"
+                    class="rounded-xl p-6 text-center mb-4 shadow-inner border border-white/10 transition-colors duration-500">
+                    <div class="text-5xl font-bold mb-2" id="detail-symbol">H</div>
+                    <div class="text-xl font-semibold" id="detail-name">Hydrogen</div>
+                    <div class="text-sm opacity-75" id="detail-number">Atomic Number: 1</div>
+                </div>
+
+                <!-- 3D Atom Visualization -->
+                <div id="atom-3d-wrapper"
+                    class="bg-slate-700/50 rounded-xl mb-4 shadow-inner relative overflow-hidden flex flex-col border border-white/5 transition-all duration-300">
+                    <div
+                        class="absolute top-2 left-2 right-2 text-xs text-slate-400/80 uppercase z-10 flex justify-between pointer-events-none">
+                        <span>Interactive System</span>
+                        <div class="flex gap-2 pointer-events-auto items-center">
+                            <span
+                                class="text-blue-400 bg-slate-900/60 px-2 py-0.5 flex items-center rounded-full border border-blue-500/30 text-[10px]">Drag
+                                & Zoom</span>
+                            <button id="expand-3d-btn"
+                                class="bg-slate-800 hover:bg-blue-600 w-6 h-6 rounded-full text-white border border-slate-500 hover:border-blue-400 transition-colors cursor-pointer flex items-center justify-center shadow-lg"
+                                aria-label="Expand 3D View" title="Expand to Fullscreen">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="h-3 w-3 pointer-events-none" fill="none"
+                                    viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                        d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4" />
+                                </svg>
+                            </button>
+                        </div>
+                    </div>
+                    <!-- Color legend for particles -->
+                    <div
+                        class="absolute bottom-2 left-2 text-[10px] text-slate-300 uppercase z-10 pointer-events-none flex flex-col gap-1 bg-slate-900/40 p-1.5 rounded-lg border border-white/10 backdrop-blur-sm">
+                        <div class="flex items-center gap-1.5">
+                            <div class="w-2.5 h-2.5 rounded-full bg-red-500 shadow-sm border border-black/20"></div>
+                            Protons
+                        </div>
+                        <div class="flex items-center gap-1.5">
+                            <div class="w-2.5 h-2.5 rounded-full border border-black/20"
+                                style="background-color: #4444ff;"></div> Neutrons
+                        </div>
+                        <div class="flex items-center gap-1.5">
+                            <div class="w-2.5 h-2.5 rounded-full bg-yellow-400 shadow-sm border border-black/20"></div>
+                            Electrons
+                        </div>
+                    </div>
+                    <div id="atom-3d-container"
+                        class="w-full h-56 cursor-move bg-gradient-to-b from-slate-900 to-slate-800"></div>
+                </div>
+
+                <!-- Stats Grid -->
+                <div class="grid grid-cols-2 gap-4 mb-6">
+                    <div class="bg-slate-700/50 p-3 rounded-lg relative group">
+                        <div
+                            class="text-xs text-slate-400 uppercase cursor-help border-b border-dotted border-slate-500 inline-block mb-1">
+                            Atomic Mass
+                        </div>
+                        <!-- Tooltip popup -->
+                        <div
+                            class="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 hidden group-hover:block w-48 bg-slate-900 text-slate-200 text-xs rounded shadow-2xl p-3 border border-slate-600 z-50 pointer-events-none transition-opacity duration-300">
+                            The total weight of an atom! It is calculated by adding up all the heavy protons and
+                            neutrons in its center.
+                            <div
+                                class="absolute top-full left-1/2 transform -translate-x-1/2 -mt-1 border-4 border-transparent border-t-slate-600">
+                            </div>
+                            <div
+                                class="absolute top-full left-1/2 transform -translate-x-1/2 -mt-2 border-4 border-transparent border-t-slate-900">
+                            </div>
+                        </div>
+                        <div class="font-mono text-lg" id="detail-mass">1.008</div>
+                    </div>
+                    <div class="bg-slate-700/50 p-3 rounded-lg">
+                        <div class="text-xs text-slate-400 uppercase">Category</div>
+                        <div class="text-sm" id="detail-category">Nonmetal</div>
+                    </div>
+                </div>
+
+                <!-- Fun Fact / Description -->
+                <div class="bg-slate-700/30 p-4 rounded-lg flex-1">
+                    <h3 class="text-sm font-bold text-blue-400 mb-2 uppercase tracking-wider">Did you know?</h3>
+                    <ul id="detail-summary" class="text-slate-300 text-sm space-y-2 list-none">
+                    </ul>
+                </div>
+            </div>
+        </aside>
+    </div>
+
+    <script>
+        // Data for all 118 elements
+        // Condensed format for single-file efficiency: [Number, Symbol, Name, Mass, Category(key), Column, Row]
+        // Categories mapped to CSS classes
+        const categories = {
+            "diatomic nonmetal": "cat-diatomic-nonmetal",
+            "noble gas": "cat-noble-gas",
+            "alkali metal": "cat-alkali-metal",
+            "alkaline earth metal": "cat-alkaline-earth-metal",
+            "metalloid": "cat-metalloid",
+            "polyatomic nonmetal": "cat-polyatomic-nonmetal",
+            "post-transition metal": "cat-post-transition-metal",
+            "transition metal": "cat-transition-metal",
+            "lanthanide": "cat-lanthanide",
+            "actinide": "cat-actinide",
+            "unknown": "cat-unknown"
+        };
+
+        const elementsData = [
+            [1, "H", "Hydrogen", "1.008", "diatomic nonmetal", 1, 1, "The most common element in the universe! It fuels stars like our Sun."],
+            [2, "He", "Helium", "4.0026", "noble gas", 18, 1, "Used in balloons because it's lighter than air. It doesn't like to mix with other elements."],
+            [3, "Li", "Lithium", "6.94", "alkali metal", 1, 2, "The lightest metal. It's used in the rechargeable batteries inside phones and laptops."],
+            [4, "Be", "Beryllium", "9.0122", "alkaline earth metal", 2, 2, "A strong, lightweight metal used in gears and cogs for airplanes and satellites."],
+            [5, "B", "Boron", "10.81", "metalloid", 13, 2, "Found in Borax soap. It helps make glass heat-resistant (like Pyrex)."],
+            [6, "C", "Carbon", "12.011", "polyatomic nonmetal", 14, 2, "The building block of life! It's in diamonds, pencil lead (graphite), and you!"],
+            [7, "N", "Nitrogen", "14.007", "diatomic nonmetal", 15, 2, "Makes up about 78% of the air you breathe right now."],
+            [8, "O", "Oxygen", "15.999", "diatomic nonmetal", 16, 2, "Essential for breathing. It also makes up about 65% of the human body by mass."],
+            [9, "F", "Fluorine", "18.998", "diatomic nonmetal", 17, 2, "The most reactive element! Added to toothpaste to help prevent cavities."],
+            [10, "Ne", "Neon", "20.180", "noble gas", 18, 2, "Glows bright orange-red when electricity flows through it. Used in signs!"],
+            [11, "Na", "Sodium", "22.990", "alkali metal", 1, 3, "Highly reactive metal. When combined with Chlorine, it makes table salt!"],
+            [12, "Mg", "Magnesium", "24.305", "alkaline earth metal", 2, 3, "Burns with a brilliant white light, so it's often used in fireworks and flares."],
+            [13, "Al", "Aluminum", "26.982", "post-transition metal", 13, 3, "Lightweight and doesn't rust easily. Used for soda cans and foil."],
+            [14, "Si", "Silicon", "28.085", "metalloid", 14, 3, "The main ingredient in computer chips and beach sand!"],
+            [15, "P", "Phosphorus", "30.974", "polyatomic nonmetal", 15, 3, "Found in match heads. It's also vital for strong bones and teeth."],
+            [16, "S", "Sulfur", "32.06", "polyatomic nonmetal", 16, 3, "A yellow solid that smells like rotten eggs when it burns. Found near volcanoes."],
+            [17, "Cl", "Chlorine", "35.45", "diatomic nonmetal", 17, 3, "Used to keep swimming pools clean. It kills bacteria."],
+            [18, "Ar", "Argon", "39.948", "noble gas", 18, 3, "Used inside light bulbs to prevent the filament from burning up."],
+            [19, "K", "Potassium", "39.098", "alkali metal", 1, 4, "Found in bananas! It helps your nerves and muscles work properly."],
+            [20, "Ca", "Calcium", "40.078", "alkaline earth metal", 2, 4, "Crucial for strong bones and teeth. Found in milk and chalk."],
+            // Sc to Zn (Period 4 Transition Metals)
+            [21, "Sc", "Scandium", "44.956", "transition metal", 3, 4, "Used in strong, lightweight alloys for aerospace components."],
+            [22, "Ti", "Titanium", "47.867", "transition metal", 4, 4, "As strong as steel but much lighter. Used in medical implants and airplanes."],
+            [23, "V", "Vanadium", "50.942", "transition metal", 5, 4, "Added to steel to make tools like wrenches much harder."],
+            [24, "Cr", "Chromium", "51.996", "transition metal", 6, 4, "Shiny and rust-resistant. Used on car bumpers and stainless steel."],
+            [25, "Mn", "Manganese", "54.938", "transition metal", 7, 4, "Essential for making steel and aluminum alloys tough."],
+            [26, "Fe", "Iron", "55.845", "transition metal", 8, 4, "The most common metal on Earth. It's the main ingredient in steel."],
+            [27, "Co", "Cobalt", "58.933", "transition metal", 9, 4, "Used to create strong magnets and deep blue glass colors."],
+            [28, "Ni", "Nickel", "58.693", "transition metal", 10, 4, "Used in coins and batteries. It resists corrosion very well."],
+            [29, "Cu", "Copper", "63.546", "transition metal", 11, 4, "One of the best conductors of electricity. Used in wires everywhere."],
+            [30, "Zn", "Zinc", "65.38", "transition metal", 12, 4, "Coated onto steel (galvanizing) to stop it from rusting."],
+            // Ga to Kr
+            [31, "Ga", "Gallium", "69.723", "post-transition metal", 13, 4, "A metal that melts in your hand!"],
+            [32, "Ge", "Germanium", "72.630", "metalloid", 14, 4, "Used in fiber-optic systems and infrared optics."],
+            [33, "As", "Arsenic", "74.922", "metalloid", 15, 4, "Historically used as a poison, but also in some semiconductors."],
+            [34, "Se", "Selenium", "78.971", "polyatomic nonmetal", 16, 4, "Used in photocopiers and some anti-dandruff shampoos."],
+            [35, "Br", "Bromine", "79.904", "diatomic nonmetal", 17, 4, "A liquid at room temperature (one of only two elements like this!)."],
+            [36, "Kr", "Krypton", "83.798", "noble gas", 18, 4, "Used in high-speed photography flashes and fluorescent lights."],
+            // Period 5
+            [37, "Rb", "Rubidium", "85.468", "alkali metal", 1, 5, "Used in atomic clocks for precise timekeeping."],
+            [38, "Sr", "Strontium", "87.62", "alkaline earth metal", 2, 5, "Gives fireworks their deep red color."],
+            [39, "Y", "Yttrium", "88.906", "transition metal", 3, 5, "Used in LEDs and phosphors for red color in screens."],
+            [40, "Zr", "Zirconium", "91.224", "transition metal", 4, 5, "Simulated diamonds (Cubic Zirconia) are made from its oxide."],
+            [41, "Nb", "Niobium", "92.906", "transition metal", 5, 5, "Used in super-strong magnets for MRI machines."],
+            [42, "Mo", "Molybdenum", "95.95", "transition metal", 6, 5, "Has a very high melting point. Used in missile and aircraft parts."],
+            [43, "Tc", "Technetium", "98", "transition metal", 7, 5, "The first artificially made element. Used in medical imaging."],
+            [44, "Ru", "Ruthenium", "101.07", "transition metal", 8, 5, "Used in electrical contacts and chip resistors."],
+            [45, "Rh", "Rhodium", "102.91", "transition metal", 9, 5, "The rarest non-radioactive metal. Used in catalytic converters."],
+            [46, "Pd", "Palladium", "106.42", "transition metal", 10, 5, "Also used in catalytic converters to clean car exhaust."],
+            [47, "Ag", "Silver", "107.87", "transition metal", 11, 5, "The best electrical conductor of all elements. Used in jewelry."],
+            [48, "Cd", "Cadmium", "112.41", "transition metal", 12, 5, "Used in some rechargeable batteries (NiCd)."],
+            [49, "In", "Indium", "114.82", "post-transition metal", 13, 5, "Essential for touch screens on smartphones."],
+            [50, "Sn", "Tin", "118.71", "post-transition metal", 14, 5, "Used to coat other metals to prevent corrosion."],
+            [51, "Sb", "Antimony", "121.76", "metalloid", 15, 5, "Used in batteries and flame-proofing materials."],
+            [52, "Te", "Tellurium", "127.60", "metalloid", 16, 5, "Used in solar panels and rewritable CDs."],
+            [53, "I", "Iodine", "126.90", "diatomic nonmetal", 17, 5, "Important for your thyroid gland. Added to salt."],
+            [54, "Xe", "Xenon", "131.29", "noble gas", 18, 5, "Used in high-intensity car headlights and ion propulsion engines."],
+            // Period 6 (partial)
+            [55, "Cs", "Cesium", "132.91", "alkali metal", 1, 6, "Used in the most accurate atomic clocks in the world."],
+            [56, "Ba", "Barium", "137.33", "alkaline earth metal", 2, 6, "Used in medical X-rays for digestion imaging."],
+            // Lanthanides (Row 8 visually)
+            [57, "La", "Lanthanum", "138.91", "lanthanide", 3, 8, "Used in camera lenses and hybrid car batteries."],
+            [58, "Ce", "Cerium", "140.12", "lanthanide", 4, 8, "The spark in lighter flints!"],
+            [59, "Pr", "Praseodymium", "140.91", "lanthanide", 5, 8, "Used in magnets and yellow glass for welder's goggles."],
+            [60, "Nd", "Neodymium", "144.24", "lanthanide", 6, 8, "Makes the strongest permanent magnets known."],
+            [61, "Pm", "Promethium", "145", "lanthanide", 7, 8, "Used in luminous paint for watch dials."],
+            [62, "Sm", "Samarium", "150.36", "lanthanide", 8, 8, "Used in magnets and nuclear reactor control rods."],
+            [63, "Eu", "Europium", "151.96", "lanthanide", 9, 8, "Creates the red color in TV screens."],
+            [64, "Gd", "Gadolinium", "157.25", "lanthanide", 10, 8, "Used in MRI contrast agents."],
+            [65, "Tb", "Terbium", "158.93", "lanthanide", 11, 8, "Used in green phosphors for screens."],
+            [66, "Dy", "Dysprosium", "162.50", "lanthanide", 12, 8, "Used in data storage devices."],
+            [67, "Ho", "Holmium", "164.93", "lanthanide", 13, 8, "Has the highest magnetic strength of any element."],
+            [68, "Er", "Erbium", "167.26", "lanthanide", 14, 8, "Used in lasers for dermatology and dental use."],
+            [69, "Tm", "Thulium", "168.93", "lanthanide", 15, 8, "One of the rarest rare-earth metals."],
+            [70, "Yb", "Ytterbium", "173.05", "lanthanide", 16, 8, "Used in portable X-ray machines."],
+            [71, "Lu", "Lutetium", "174.97", "lanthanide", 17, 8, "Used to date the age of meteorites."],
+            // Resume Period 6
+            [72, "Hf", "Hafnium", "178.49", "transition metal", 4, 6, "Used in nuclear reactor control rods."],
+            [73, "Ta", "Tantalum", "180.95", "transition metal", 5, 6, "Vital for cell phone capacitors."],
+            [74, "W", "Tungsten", "183.84", "transition metal", 6, 6, "Has the highest melting point of all metals. Used in light bulbs."],
+            [75, "Re", "Rhenium", "186.21", "transition metal", 7, 6, "Used in jet engines."],
+            [76, "Os", "Osmium", "190.23", "transition metal", 8, 6, "The densest natural element. Used in fountain pen tips."],
+            [77, "Ir", "Iridium", "192.22", "transition metal", 9, 6, "Very rare on Earth, but common in asteroids."],
+            [78, "Pt", "Platinum", "195.08", "transition metal", 10, 6, "Precious metal used in jewelry and catalytic converters."],
+            [79, "Au", "Gold", "196.97", "transition metal", 11, 6, "Soft, shiny, and precious. It doesn't tarnish."],
+            [80, "Hg", "Mercury", "200.59", "transition metal", 12, 6, "The only metal that is liquid at room temperature."],
+            [81, "Tl", "Thallium", "204.38", "post-transition metal", 13, 6, "Very toxic, historically used as rat poison."],
+            [82, "Pb", "Lead", "207.2", "post-transition metal", 14, 6, "Dense metal used to shield against radiation (X-rays)."],
+            [83, "Bi", "Bismuth", "208.98", "post-transition metal", 15, 6, "Used in stomach medicine (Pepto-Bismol)."],
+            [84, "Po", "Polonium", "209", "post-transition metal", 16, 6, "Highly radioactive."],
+            [85, "At", "Astatine", "210", "metalloid", 17, 6, "The rarest naturally occurring element on Earth."],
+            [86, "Rn", "Radon", "222", "noble gas", 18, 6, "A heavy, radioactive gas found in some basements."],
+            // Period 7
+            [87, "Fr", "Francium", "223", "alkali metal", 1, 7, "Extremely rare and unstable."],
+            [88, "Ra", "Radium", "226", "alkaline earth metal", 2, 7, "Once used to paint glow-in-the-dark watches."],
+            // Actinides (Row 9 visually)
+            [89, "Ac", "Actinium", "227", "actinide", 3, 9, "Glows blue in the dark due to radioactivity."],
+            [90, "Th", "Thorium", "232.04", "actinide", 4, 9, "Potential nuclear fuel, more abundant than uranium."],
+            [91, "Pa", "Protactinium", "231.04", "actinide", 5, 9, "Very rare and highly radioactive."],
+            [92, "U", "Uranium", "238.03", "actinide", 6, 9, "Used as fuel in nuclear power plants."],
+            [93, "Np", "Neptunium", "237", "actinide", 7, 9, "Found in trace amounts in uranium ores."],
+            [94, "Pu", "Plutonium", "244", "actinide", 8, 9, "Used in nuclear weapons and spacecraft power."],
+            [95, "Am", "Americium", "243", "actinide", 9, 9, "Used in home smoke detectors."],
+            [96, "Cm", "Curium", "247", "actinide", 10, 9, "Named after Marie and Pierre Curie."],
+            [97, "Bk", "Berkelium", "247", "actinide", 11, 9, "Synthesized in California."],
+            [98, "Cf", "Californium", "251", "actinide", 12, 9, "Used to find gold and oil layers underground."],
+            [99, "Es", "Einsteinium", "252", "actinide", 13, 9, "Named after Albert Einstein."],
+            [100, "Fm", "Fermium", "257", "actinide", 14, 9, "Discovered in the debris of the first H-bomb test."],
+            [101, "Md", "Mendelevium", "258", "actinide", 15, 9, "Named after the creator of the Periodic Table."],
+            [102, "No", "Nobelium", "259", "actinide", 16, 9, "Named after Alfred Nobel."],
+            [103, "Lr", "Lawrencium", "262", "actinide", 17, 9, "Short-lived radioactive element."],
+            // Resume Period 7
+            [104, "Rf", "Rutherfordium", "267", "transition metal", 4, 7, "Synthetic element."],
+            [105, "Db", "Dubnium", "268", "transition metal", 5, 7, "Synthetic element."],
+            [106, "Sg", "Seaborgium", "271", "transition metal", 6, 7, "Named after Glenn Seaborg while he was alive."],
+            [107, "Bh", "Bohrium", "272", "transition metal", 7, 7, "Named after Niels Bohr."],
+            [108, "Hs", "Hassium", "270", "transition metal", 8, 7, "Named after Hesse, Germany."],
+            [109, "Mt", "Meitnerium", "276", "unknown", 9, 7, "Named after Lise Meitner."],
+            [110, "Ds", "Darmstadtium", "281", "unknown", 10, 7, "Named after Darmstadt, Germany."],
+            [111, "Rg", "Roentgenium", "280", "unknown", 11, 7, "Named after Wilhelm Röntgen."],
+            [112, "Cn", "Copernicium", "285", "transition metal", 12, 7, "Named after Nicolaus Copernicus."],
+            [113, "Nh", "Nihonium", "284", "unknown", 13, 7, "The first element discovered in Asia (Japan)."],
+            [114, "Fl", "Flerovium", "289", "post-transition metal", 14, 7, "Synthetic element."],
+            [115, "Mc", "Moscovium", "288", "unknown", 15, 7, "Synthetic element."],
+            [116, "Lv", "Livermorium", "293", "unknown", 16, 7, "Named after Lawrence Livermore National Lab."],
+            [117, "Ts", "Tennessine", "294", "unknown", 17, 7, "Named after Tennessee, USA."],
+            [118, "Og", "Oganesson", "294", "unknown", 18, 7, "The heaviest known element so far."]
+        ];
+
+        const tableContainer = document.getElementById('periodic-table');
+        const infoPanel = document.getElementById('info-panel');
+        const emptyState = document.getElementById('empty-state');
+        const elementDetails = document.getElementById('element-details');
+
+        // Render the Grid
+        elementsData.forEach(data => {
+            const [num, sym, name, mass, cat, col, row, summary] = data;
+
+            const cell = document.createElement('div');
+            cell.className = `element ${categories[cat] || 'cat-unknown'}`;
+            cell.style.gridColumn = col;
+            cell.style.gridRow = row;
+
+            // Handle Lanthanide/Actinide placement shifts for visual grid
+            // Grid logic: Periods 1-7 are rows 1-7. Lanthanides are visually row 9 (after spacer), Actinides row 10
+            // The data array already has '8' and '9' for rows for Lan/Act to place them below.
+
+            // Adjust for visual spacing if needed (CSS Grid does standard packing)
+
+            cell.innerHTML = `
+                <span class="number">${num}</span>
+                <span class="symbol">${sym}</span>
+                <span class="name">${name}</span>
+            `;
+
+            cell.addEventListener('click', () => showDetails(data));
+            tableContainer.appendChild(cell);
+        });
+
+        // Add dummy placeholders for the gap in the main table where Lan/Act would go
+        // 57-71 go in col 3 row 6 placeholder? No, standard wide tables separate them. 
+        // We just leave the gap in row 6/7 column 3 by using grid positioning.
+
+        function showDetails(data) {
+            const [num, sym, name, mass, cat, col, row, summary] = data;
+
+            // Update Text
+            document.getElementById('detail-symbol').innerText = sym;
+            document.getElementById('detail-name').innerText = name;
+            document.getElementById('detail-number').innerText = `Atomic Number: ${num}`;
+            document.getElementById('detail-mass').innerText = mass;
+            document.getElementById('detail-category').innerText = cat.toUpperCase();
+
+            // Build bullet list of facts
+            const ul = document.getElementById('detail-summary');
+            const extra = (typeof elementFacts !== 'undefined' && elementFacts[num]) ? elementFacts[num] : [];
+
+            // Split the summary into separate bullet points for kids to easily read
+            let mainFacts = [];
+            if (summary) {
+                // Split by sentence endings (. ! ?) to create multiple facts
+                mainFacts = summary.match(/[^.!?]+[.!?]+/g) || [summary];
+                mainFacts = mainFacts.map(s => s.trim()).filter(s => s.length > 0);
+            }
+
+            const allFacts = [...mainFacts, ...extra];
+            if (allFacts.length === 0) allFacts.push('A mysterious element!');
+
+            ul.innerHTML = allFacts.map(f =>
+                `<li style="display:flex;gap:8px;align-items:flex-start;margin-bottom:6px">
+                    <span style="color:#60a5fa;flex-shrink:0;margin-top:2px">&#9658;</span>
+                    <span>${f}</span>
+                </li>`
+            ).join('');
+
+            // Update Card Color
+            const card = document.getElementById('detail-card');
+            card.className = "rounded-xl p-6 text-center mb-6 shadow-inner border border-white/10 transition-colors duration-500";
+            const colorClass = categories[cat];
+            card.classList.add(colorClass);
+
+            // Play interaction sound
+            playSound(300 + (num * 5), "sine", 0.1); // Pitch increases by atomic number
+
+            // Show Panel (Mobile slide-in or Desktop fade-in)
+            emptyState.style.display = 'none';
+            elementDetails.classList.remove('hidden');
+            elementDetails.style.display = 'flex';
+
+            // On mobile, slide the panel in
+            if (window.innerWidth < 768) {
+                infoPanel.classList.remove('translate-x-full');
+            }
+
+            // Render Interactive 3D Atom
+            renderAtom(num, mass);
+        }
+
+        // Close button for mobile
+        document.getElementById('close-panel').addEventListener('click', () => {
+            infoPanel.classList.add('translate-x-full');
+        });
+
+        // 3D Expand logic
+        let is3DExpanded = false;
+        document.getElementById('expand-3d-btn').addEventListener('click', (e) => {
+            const wrapper = document.getElementById('atom-3d-wrapper');
+            const container = document.getElementById('atom-3d-container');
+            const icon = e.currentTarget.querySelector('svg');
+
+            is3DExpanded = !is3DExpanded;
+
+            if (is3DExpanded) {
+                // Expand to full screen
+                wrapper.classList.remove('relative', 'rounded-xl', 'mb-4');
+                wrapper.classList.add('fixed', 'inset-0', 'z-50', 'rounded-none');
+                container.classList.remove('h-56');
+                container.classList.add('h-screen');
+                // Change icon to shrink
+                icon.innerHTML = `<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 14h6m0 0v6m0-6l-7 7m17-11h-6m0 0V4m0 6l7-7M4 10h6m0 0V4m0 6l-7-7m17 11h-6m0 0v6m0-6l7 7" />`;
+            } else {
+                // Restore to original size
+                wrapper.classList.add('relative', 'rounded-xl', 'mb-4');
+                wrapper.classList.remove('fixed', 'inset-0', 'z-50', 'rounded-none');
+                container.classList.add('h-56');
+                container.classList.remove('h-screen');
+                // Change icon to expand
+                icon.innerHTML = `<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4" />`;
+            }
+
+            // Trigger resize immediately to fit the new container size
+            setTimeout(() => {
+                if (container.clientWidth > 0 && atomCamera && atomRenderer) {
+                    atomCamera.aspect = container.clientWidth / container.clientHeight;
+                    atomCamera.updateProjectionMatrix();
+                    atomRenderer.setSize(container.clientWidth, container.clientHeight);
+                }
+            }, 50);
+        });
+
+        // ----------------------------------------------------
+        // 3D Atom Rendering Engine
+        // ----------------------------------------------------
+        let atomScene, atomCamera, atomRenderer, atomControls;
+        let electrons = [];
+        let nucleusGroup = new THREE.Group();
+        let orbitsGroup = new THREE.Group();
+
+        function init3D() {
+            const container = document.getElementById('atom-3d-container');
+            const width = container.clientWidth || 300;
+            const height = container.clientHeight || 224;
+
+            atomScene = new THREE.Scene();
+
+            atomCamera = new THREE.PerspectiveCamera(45, width / height, 0.1, 1000);
+            atomCamera.position.z = 25;
+
+            atomRenderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+            atomRenderer.setSize(width, height);
+            atomRenderer.setPixelRatio(window.devicePixelRatio);
+            container.appendChild(atomRenderer.domElement);
+
+            atomControls = new THREE.OrbitControls(atomCamera, atomRenderer.domElement);
+            atomControls.enableDamping = true;
+            atomControls.dampingFactor = 0.05;
+            atomControls.enablePan = false;
+
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+            atomScene.add(ambientLight);
+
+            const pointLight = new THREE.PointLight(0xffffff, 1);
+            pointLight.position.set(20, 20, 20);
+            atomScene.add(pointLight);
+
+            const pointLight2 = new THREE.PointLight(0x4040ff, 0.5);
+            pointLight2.position.set(-20, -20, -20);
+            atomScene.add(pointLight2);
+
+            atomScene.add(nucleusGroup);
+            atomScene.add(orbitsGroup);
+
+            // Handle panel resize
+            window.addEventListener('resize', () => {
+                if (container.clientWidth > 0) {
+                    atomCamera.aspect = container.clientWidth / container.clientHeight;
+                    atomCamera.updateProjectionMatrix();
+                    atomRenderer.setSize(container.clientWidth, container.clientHeight);
+                }
+            });
+
+            requestAnimationFrame(animate3D);
+        }
+
+        function animate3D() {
+            requestAnimationFrame(animate3D);
+            const time = Date.now() * 0.001;
+
+            // Revolve electrons along their orbit path
+            electrons.forEach((el) => {
+                const angle = time * el.speed + el.offset;
+                el.mesh.position.x = Math.cos(angle) * el.radius;
+                el.mesh.position.y = Math.sin(angle) * el.radius;
+            });
+
+            // Slowly tumble the orbital rings for a dynamic 3D feel
+            orbitsGroup.children.forEach(ring => {
+                ring.rotation.x += ring.userData.speedX;
+                ring.rotation.y += ring.userData.speedY;
+            });
+
+            // Spin the nucleus slowly
+            nucleusGroup.rotation.x += 0.0015;
+            nucleusGroup.rotation.y += 0.0015;
+            if (atomControls) atomControls.update();
+            if (atomRenderer) atomRenderer.render(atomScene, atomCamera);
+        }
+
+        function renderAtom(atomicNumber, mass) {
+            if (!atomScene) init3D();
+
+            nucleusGroup.clear();
+            orbitsGroup.clear();
+            electrons = [];
+
+            const protonMat = new THREE.MeshPhongMaterial({ color: 0xff4444, shininess: 100 });
+            const neutronMat = new THREE.MeshPhongMaterial({ color: 0x4444ff, shininess: 100 });
+
+            // Calculate accurate protons and neutrons based on atomic mass
+            const numProtons = atomicNumber;
+            const numNeutrons = Math.max(0, Math.round(parseFloat(mass)) - atomicNumber);
+            const totalNucleons = numProtons + numNeutrons;
+
+            // To ensure performance, max particles visualized in nucleus is capped
+            const maxParticles = 70;
+            const scaleFactor = totalNucleons > maxParticles ? (maxParticles / totalNucleons) : 1;
+
+            let renderProtons = Math.round(numProtons * scaleFactor);
+            let renderNeutrons = Math.round(numNeutrons * scaleFactor);
+
+            // Always show at least 1 proton for Hydrogen
+            if (renderProtons === 0) renderProtons = 1;
+
+            const renderTotal = renderProtons + renderNeutrons;
+            const radiusNucleus = Math.pow(renderTotal, 0.33) * 0.45;
+
+            const sphereGeom = new THREE.SphereGeometry(0.35, 16, 16);
+
+            // Build Nucleus Cluster
+            for (let i = 0; i < renderTotal; i++) {
+                const isProton = i < renderProtons;
+                const mesh = new THREE.Mesh(sphereGeom, isProton ? protonMat : neutronMat);
+
+                // Random position inside spherical volume
+                const u = Math.random(), v = Math.random();
+                const theta = 2 * Math.PI * u, phi = Math.acos(2 * v - 1);
+                const r = radiusNucleus * Math.cbrt(Math.random());
+
+                mesh.position.set(r * Math.sin(phi) * Math.cos(theta), r * Math.sin(phi) * Math.sin(theta), r * Math.cos(phi));
+                nucleusGroup.add(mesh);
+            }
+
+            // Shell distribution: K(2), L(8), M(18), N(32)...
+            const shells = [];
+            let z = atomicNumber;
+            let n = 1;
+            while (z > 0) {
+                let maxForShell = (n === 1) ? 2 : (n === 2) ? 8 : (n === 3) ? 18 : 32;
+                let e = Math.min(z, maxForShell);
+                shells.push(e);
+                z -= e;
+                n++;
+            }
+
+            const electronGeom = new THREE.SphereGeometry(0.25, 16, 16);
+            const electronMat = new THREE.MeshPhongMaterial({ color: 0xffea00, emissive: 0x666600 });
+            const orbitMat = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.2 });
+
+            // Create Electrons and Orbits
+            shells.forEach((shellElectrons, shellIndex) => {
+                const orbitRadius = radiusNucleus + 2 + shellIndex * 1.8;
+                const curve = new THREE.EllipseCurve(0, 0, orbitRadius, orbitRadius, 0, 2 * Math.PI, false, 0);
+                const orbitGeom = new THREE.BufferGeometry().setFromPoints(curve.getPoints(64));
+
+                for (let i = 0; i < shellElectrons; i++) {
+                    const orbitRing = new THREE.Group();
+                    // Random 3D orientation of this orbital ring
+                    orbitRing.rotation.x = Math.random() * Math.PI;
+                    orbitRing.rotation.y = Math.random() * Math.PI;
+                    // Store rotation speed
+                    orbitRing.userData = { speedX: (Math.random() - 0.5) * 0.001, speedY: (Math.random() - 0.5) * 0.001 };
+
+                    orbitRing.add(new THREE.Line(orbitGeom, orbitMat));
+
+                    const electron = new THREE.Mesh(electronGeom, electronMat);
+                    orbitRing.add(electron);
+                    orbitsGroup.add(orbitRing);
+
+                    electrons.push({
+                        mesh: electron,
+                        radius: orbitRadius,
+                        speed: 0.3 + Math.random() * 0.5, // Revolutions per second 
+                        offset: (Math.PI * 2 * i) / shellElectrons
+                    });
+                }
+            });
+
+            // Adjust camera view distance dynamically based on atom size
+            atomCamera.position.z = 10 + shells.length * 4;
+            // Fix issue where camera gets misaligned when loading new elements
+            atomCamera.position.x = 0;
+            atomCamera.position.y = 0;
+            if (atomControls) atomControls.target.set(0, 0, 0);
+        }
+
+        // Legend Interaction / Filtering Logic
+        const legendItems = document.querySelectorAll('.legend-item');
+        let activeCategories = new Set();
+
+        legendItems.forEach(item => {
+            item.addEventListener('click', () => {
+                const category = item.getAttribute('data-category');
+
+                if (activeCategories.has(category)) {
+                    activeCategories.delete(category);
+                } else {
+                    activeCategories.add(category);
+                }
+
+                updateFilters();
+            });
+        });
+
+        function updateFilters() {
+            // Update legend visual state
+            legendItems.forEach(item => {
+                const category = item.getAttribute('data-category');
+                if (activeCategories.size === 0 || activeCategories.has(category)) {
+                    item.classList.remove('dimmed');
+                } else {
+                    item.classList.add('dimmed');
+                }
+            });
+
+            // Update elements on the table
+            const allElements = document.querySelectorAll('.element');
+            allElements.forEach(el => {
+                // If nothing is selected, reveal all
+                if (activeCategories.size === 0) {
+                    el.classList.remove('dimmed');
+                    return;
+                }
+
+                // Otherwise, check if element has one of the active category classes
+                let hasActiveCategory = false;
+                activeCategories.forEach(cat => {
+                    if (el.classList.contains(cat)) {
+                        hasActiveCategory = true;
+                    }
+                });
+
+                if (hasActiveCategory) {
+                    el.classList.remove('dimmed');
+                } else {
+                    el.classList.add('dimmed');
+                }
+            });
+        }
+
+        // 1. Search Bar Functionality (Point 2)
+        const searchBar = document.getElementById('search-bar');
+        searchBar.addEventListener('input', (e) => {
+            const query = e.target.value.toLowerCase();
+            const allElements = document.querySelectorAll('.element');
+
+            // Play a tiny typing tick
+            if (query.length > 0) playSound(800, "square", 0.02);
+
+            allElements.forEach(el => {
+                const sym = el.querySelector('.symbol').innerText.toLowerCase();
+                const name = el.querySelector('.name').innerText.toLowerCase();
+                const num = el.querySelector('.number').innerText;
+
+                if (query === '' || sym.includes(query) || name.includes(query) || num === query) {
+                    el.classList.remove('dimmed');
+                } else {
+                    el.classList.add('dimmed');
+                }
+            });
+        });
+
+        // 2. Abundance Mode (Point 3)
+        // Highly abundant elements on Earth/Universe: H, He, O, C, Si, Al, Fe, Ca, Na, K, Mg
+        const abundantElements = [1, 2, 6, 8, 11, 12, 13, 14, 19, 20, 26];
+        let abundanceActive = false;
+        document.getElementById('btn-abundance').addEventListener('click', () => {
+            abundanceActive = !abundanceActive;
+            playSound(abundanceActive ? 600 : 400, "sine", 0.1);
+
+            const allElements = document.querySelectorAll('.element');
+            allElements.forEach(el => {
+                const num = parseInt(el.querySelector('.number').innerText);
+                if (abundanceActive) {
+                    if (abundantElements.includes(num)) {
+                        el.classList.remove('dimmed');
+                    } else {
+                        el.classList.add('dimmed');
+                    }
+                } else {
+                    el.classList.remove('dimmed'); // Reset
+                }
+            });
+            // highlight button
+            document.getElementById('btn-abundance').style.backgroundColor = abundanceActive ? '#16a34a' : '';
+        });
+
+        // 3. UI/Polish: Hologram Theme (Point 4)
+        let hologramActive = false;
+        document.getElementById('btn-hologram').addEventListener('click', () => {
+            hologramActive = !hologramActive;
+            playSound(hologramActive ? 800 : 300, "sawtooth", 0.2); // Sci-fi sound
+
+            document.body.classList.toggle('hologram-theme');
+            const allElements = document.querySelectorAll('.element');
+            allElements.forEach(el => {
+                el.classList.toggle('hologram-mode');
+            });
+
+            const header = document.getElementById('main-header');
+            if (hologramActive) {
+                header.classList.remove('bg-slate-800');
+                header.classList.add('bg-black', 'border-b', 'border-cyan-500');
+            } else {
+                header.classList.add('bg-slate-800');
+                header.classList.remove('bg-black', 'border-b', 'border-cyan-500');
+            }
+
+            document.getElementById('btn-hologram').style.backgroundColor = hologramActive ? '#0891b2' : '';
+        });
+
+        // 4. UI/Polish: Sound Design Engine (Point 4)
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        let audioCtx;
+
+        function playSound(frequency = 440, type = "sine", duration = 0.1) {
+            // Lazy load audio context to comply with browser autoplay policies
+            if (!audioCtx) audioCtx = new AudioContext();
+
+            const oscillator = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+
+            oscillator.type = type;
+            oscillator.frequency.value = frequency;
+
+            // Simple envelope to avoid clicking
+            gainNode.gain.setValueAtTime(0, audioCtx.currentTime);
+            gainNode.gain.linearRampToValueAtTime(0.3, audioCtx.currentTime + 0.01);
+            gainNode.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+
+            oscillator.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+
+            oscillator.start();
+            oscillator.stop(audioCtx.currentTime + duration);
+        }
+
+    </script>
+</body>
+
+</html>
